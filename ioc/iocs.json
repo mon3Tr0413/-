@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "name": "NIKKE PC Launcher compromise (insightjs / k2f agent)",
+    "name_zh": "勝利女神：妮姬 (NIKKE) PC 啟動器遭植入惡意程式事件",
+    "ioc_version": "2026-11-04",
+    "status": "community-sourced (非騰訊 / Level Infinite 官方 IOC)",
+    "sources": [
+      "https://gist.github.com/MotherSphere/d6c049a09ba8ac3085c51ee9df24a4e5",
+      "https://github.com/WormW/nikke_malware_analysis/issues/1",
+      "https://github.com/whykusanagi/nikke_malware",
+      "https://cyberinsider.com/nikke-pc-launcher-malware-remote-access-tool/",
+      "https://en.sedaily.com/technology/2026/11/04/goddess-of-victory-nikke-pc-launcher-shows-signs-of"
+    ],
+    "notes": "所有 IOC 來自社群公開分析，官方發布 IOC 後請以官方為準並更新本檔。字串比對一律不分大小寫。"
+  },
+
+  "network": {
+    "malicious_domains": ["insightjs.com", "analytics.insightjs.com", "insightjs.org"],
+    "malicious_ips": ["89.127.233.127", "89.126.250.172"],
+    "_note": "na.fleetlogd.com 與 43.175.x.x / 43.152.x.x 為騰訊正常遙測 / CDN，刻意不列入以免誤報。"
+  },
+
+  "hashes_sha256": [
+    {"sha256": "2f2aac505f486067af6831d6c75ea74df63acb1ed4e4002709c5962c68bd9203", "name": "FeedList.feb647c9.js (被竄改版)", "severity": "MEDIUM"},
+    {"sha256": "3aaafbd612f04501a6fdb0bb8b2f8a87796223e5584ac18ea5eb180feeafb193", "name": "vue-bucket.min.js (被竄改版)", "severity": "MEDIUM"},
+    {"sha256": "21d2fa4b6cdd15da3d5246687a01ef84fb848668144258b110606db5eb5ea7ce", "name": "images.7fec4c32.js (被竄改版)", "severity": "MEDIUM"},
+    {"sha256": "04471ccf9f6ebac477ba4ca6b408a56621bccd16118c3112720adb35e6422e3d", "name": "aegis-fix.min.js (被竄改版)", "severity": "MEDIUM"},
+    {"sha256": "cc0ad05bfe85940a6067b3a72c182d3953339129206634141926d5d0b35973ec", "name": "insight.bundle 代理程式 (11/3 版)", "severity": "HIGH"},
+    {"sha256": "60fd53ab7356384ba2161b9bc84420cd170905011a2f3ca09f3e38fe3122f3a1", "name": "k2f.lua 代理程式 (10/23 版)", "severity": "HIGH"}
+  ],
+
+  "affected_launcher": {
+    "file": "nikke_launcher.exe",
+    "version": "0.0.6.841",
+    "sha256": "520d753b5247e4d8eddf65048e57766f7bd2edfc343116d9909e981597239adc",
+    "_note": "此為官方簽章的受影響版本啟動器本身，並非惡意檔；僅作資訊提示。"
+  },
+
+  "game_dir": {
+    "candidate_relative_dirs": ["NIKKE", "nikke", "Program Files\\NIKKE", "Program Files (x86)\\NIKKE", "Level Infinite\\NIKKE", "Games\\NIKKE"],
+    "debug_log_glob": "Launcher\\intl_service\\*.log",
+    "tinyget_dir": "Launcher\\log\\tinyget",
+    "debug_log_indicators": [
+      {"pattern": "k2f_chan registered", "severity": "HIGH", "desc": "惡意代理程式通訊通道已註冊（主要感染指標）"},
+      {"pattern": "agent started as", "severity": "HIGH", "desc": "惡意代理程式已啟動"},
+      {"pattern": "lua downloaded to log\\tinyget", "severity": "HIGH", "desc": "已下載 Lua 代理程式"},
+      {"pattern": "k2f_chan", "severity": "HIGH", "desc": "出現 k2f_chan 字串"},
+      {"pattern": "adopted ", "severity": "LOW", "desc": "adopted <uuid>（需搭配其他指標判讀）"}
+    ],
+    "tinyget_payload_name": "insight.bundle",
+    "agent_magic_hex": "1B4C4A01",
+    "agent_magic_desc": "LuaJIT bytecode 檔頭；tinyget 目錄下任何以此開頭的檔案即為代理程式"
+  },
+
+  "launcher_profile": {
+    "appdata_profiles": ["nikke_launcher", "nikke_launcher_hmt", "nikke_launcher_google"],
+    "cache_dir": "tbs_cache",
+    "code_cache_keys": [
+      {"name": "dd65fa4d61079e7e_0", "desc": "aegis loader"},
+      {"name": "ce2fd3f1007a9fe9_0", "desc": "images loader"},
+      {"name": "1416c638b3830103_0", "desc": "feedlist loader"},
+      {"name": "fd520c7c0f65c2d7_0", "desc": "vue loader"}
+    ],
+    "leveldb_markers": ["k2f.agent"],
+    "cache_text_markers": ["insightjs"],
+    "cache_scan_max_mb": 300
+  },
+
+  "temp_patterns": ["k2f-bcreds-*", "k2f_screen_*", "k2f-keyscan-*"],
+
+  "persistence": {
+    "hkcu_clsid": "{E77CC89B-7401-4C04-8CED-149DB35ADD04}",
+    "hkcu_clsid_note": "HKCU 下存在即為惡意劫持；HKLM 下同 CLSID（指向 System32\\wpc.dll）為 Windows 正常元件，請勿處理。",
+    "chrome_dll_parent": "Google\\Chrome\\User Data\\PlatformExperienceHelper",
+    "chrome_dll_name": "platform_experience_helper.dll",
+    "chrome_dll_subdir_regex": "^[0-9a-fA-F]{64}$",
+    "leftover_files": ["platform_experience_helper.dll.old", "old-clsid.txt"],
+    "chrome_application_dirs": ["%ProgramFiles%\\Google\\Chrome\\Application", "%ProgramFiles(x86)%\\Google\\Chrome\\Application", "%LOCALAPPDATA%\\Google\\Chrome\\Application"]
+  },
+
+  "pending": [
+    "官方（騰訊 / Level Infinite）IOC 尚未公布，發布後請合併。",
+    "service_util.dll 的確切路徑未公開，目前未檢查。",
+    "loader l.js 與 insightjs.org /l.js 的完整 SHA-256 未完整公開，目前未列入。",
+    "vue-bucket / images 竄改版雜湊為單一來源回報，可信度較低。",
+    "惡意代理程式在記憶體中執行，無固定 mutex / 程序名，無法以程序名偵測。"
+  ]
+}
