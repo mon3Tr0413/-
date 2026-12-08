@@ -11,7 +11,7 @@
     5. HKCU COM CLSID 劫持與 Chrome PlatformExperienceHelper 惡意 DLL
     6. 已載入惡意 DLL 的程序、對惡意 IP 的連線、DNS 快取
   本程式「只讀取、不刪除、不修改」系統，只會在 reports\ 寫出報告檔。
-  掃描結束後會詢問是否執行 Microsoft Defender 離線掃描（需使用者同意兩次才會執行）。
+  掃描結束後只顯示 Microsoft Defender 手動離線掃描指引。
 
 .PARAMETER GamePath
   NIKKE 安裝目錄（例如 D:\NIKKE）。不指定時自動搜尋。
@@ -23,10 +23,10 @@
   報告輸出目錄，預設為 ..\reports。
 
 .PARAMETER NoPrompt
-  不詢問離線掃描（適合自動化執行）。
+  略過 Microsoft Defender 手動離線掃描提示（不影響結果）。
 
 .NOTES
-  退出碼：0 = 未發現已知 IOC、1 = 可疑（曾接觸惡意載入器）、2 = 高度疑似感染
+  退出碼：0 = 未發現已知 IOC、1 = 可疑、2 = 高度疑似感染、3 = 掃描不完整或設定錯誤
 #>
 [CmdletBinding()]
 param(
@@ -49,7 +49,13 @@ if (-not (Test-Path -LiteralPath $IocFile)) {
     Write-Host "[錯誤] 找不到 IOC 設定檔：$IocFile" -ForegroundColor Red
     exit 3
 }
-$Ioc = Get-Content -LiteralPath $IocFile -Raw -Encoding UTF8 | ConvertFrom-Json
+try {
+    $Ioc = Get-Content -LiteralPath $IocFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if (-not $Ioc -or -not $Ioc.PSObject.Properties['game_dir']) { throw '缺少 game_dir 設定' }
+} catch {
+    Write-Host "[錯誤] 無法讀取 IOC 設定：$_" -ForegroundColor Red
+    exit 3
+}
 
 # ---------------------------------------------------------------- 共用
 $Findings = New-Object System.Collections.Generic.List[object]
@@ -222,10 +228,17 @@ foreach ($g in $GameDirs) {
 
 # ---------------------------------------------------------------- 3. tinyget
 Write-Section '下載器目錄 Launcher\log\tinyget'
+$official = $null
+if ($Ioc.PSObject.Properties['official_manual_check']) { $official = $Ioc.official_manual_check }
 foreach ($g in $GameDirs) {
     $tg = Join-Path $g $Ioc.game_dir.tinyget_dir
-    if (-not (Test-Path -LiteralPath $tg)) { Write-Host "  （$tg 不存在）"; continue }
+    $tgItem = Get-Item -LiteralPath $tg -ErrorAction SilentlyContinue
+    if (-not $tgItem -or -not $tgItem.PSIsContainer) { Write-Host "  （$tg 不存在）"; continue }
     foreach ($f in Get-ChildItem -LiteralPath $tg -File -Recurse -ErrorAction SilentlyContinue) {
+        if ($official -and $f.DirectoryName -eq $tgItem.FullName -and
+            $f.Length -eq $official.tinyget_log_bytes -and $f.Name -match $official.tinyget_log_name_regex) {
+            Add-Finding MEDIUM 'tinyget' '符合官方公告的下載日誌檔名與大小；僅憑此項不能確認感染' $f.FullName
+        }
         if ((Get-FileHead $f.FullName 4) -eq $Ioc.game_dir.agent_magic_hex.ToUpper()) {
             Add-Finding HIGH 'tinyget' "發現 LuaJIT 惡意代理程式檔（$($Ioc.game_dir.agent_magic_desc)）" $f.FullName
         }
@@ -435,21 +448,25 @@ if ($high -gt 0) {
     $advice = @(
         '1. 立即關閉 NIKKE 啟動器，暫停使用；可先拔網路線 / 關 Wi-Fi。',
         '2. 用「另一台乾淨的裝置」更改密碼：加密貨幣錢包（建立新助記詞並轉移資產）> Email > NIKKE / 遊戲帳號 > 瀏覽器已存密碼 > 其他重要帳號，並登出所有工作階段。',
-        '3. 本程式不會刪除任何東西。清除建議：備份證據後刪除 %APPDATA%\nikke_launcher\tbs_cache、HKCU 的 CLSID 機碼與 PlatformExperienceHelper\<64 hex> 資料夾。',
+        '3. 本程式不會清除檔案或登錄檔。請依官方指引核對再處理：https://nikke.hotcool.tw/News_detail-241',
         '4. 攻擊者曾可執行任意指令（啟動器要求系統管理員權限），最穩妥的做法是備份資料後重灌 Windows。'
     )
 } elseif ($medium -gt 0) {
-    $verdict = '可疑：曾接觸被竄改的載入器'; $exitCode = 1; $vColor = 'Yellow'
+    $verdict = '可疑：找到需進一步確認的指標'; $exitCode = 1; $vColor = 'Yellow'
     $advice = @(
-        '1. 有載入器痕跡但未見代理程式執行證據，仍建議更改重要密碼（優先加密貨幣錢包、Email）。',
-        '2. 重新開啟啟動器前，先刪除 %APPDATA%\nikke_launcher\tbs_cache（可先複製一份留存）。',
+        '1. 有可疑指標，但這不等於確認感染。',
+        '2. 請核對官方手動檢查指引；不要僅憑此結果刪除檔案。',
         '3. 檢查路由器 / DNS 紀錄是否有 analytics.insightjs.com（代表可能已進入代理程式階段）。'
     )
 } else {
-    $verdict = '未發現已知 IOC'; $exitCode = 0; $vColor = 'Green'
+    if ($GameDirs.Count -eq 0) {
+        $verdict = '掃描不完整：未找到可檢查的啟動器目錄'; $exitCode = 3; $vColor = 'Yellow'
+    } else {
+        $verdict = '未發現已知 IOC'; $exitCode = 0; $vColor = 'Green'
+    }
     $advice = @(
         '1. 這代表沒有找到「目前已公開」的指標，不保證 100% 安全（代理程式在記憶體執行、部分暫存檔會自刪）。',
-        '2. 若曾在 2026/09/27 ~ 11/04 期間開過 NIKKE PC 啟動器，仍建議更改重要密碼並執行離線掃描。'
+        '2. 若曾使用受影響的啟動器，請參考官方安全檢查與帳號保護指引。'
     )
 }
 
@@ -482,54 +499,10 @@ try {
     Write-Host " 報告已儲存：$txtPath" -ForegroundColor Cyan
 } catch { Write-Host " [警告] 報告寫入失敗：$_" -ForegroundColor Yellow }
 
-# ---------------------------------------------------------------- Microsoft Defender 離線掃描（詢問）
-function Invoke-OfflineScanPrompt {
-    Write-Host ''
-    Write-Host '------------------------------------------------------------' -ForegroundColor White
-    Write-Host ' 建議：執行 Microsoft Defender 離線掃描' -ForegroundColor White
-    Write-Host '  離線掃描會在 Windows 啟動前執行，可抓到執行中無法清除的惡意程式。'
-    Write-Host '  執行後電腦會「立即重新開機」，約需 15 分鐘，完成後自動回到 Windows。'
-    Write-Host '  結果查看：Windows 安全性 > 病毒與威脅防護 > 保護歷程記錄。'
-    if ($exitCode -eq 2) { Write-Host '  ※ 本次結果為高度疑似感染，強烈建議執行。' -ForegroundColor Red }
-    Write-Host '------------------------------------------------------------' -ForegroundColor White
-
-    $ans = Read-Host ' 是否要執行 Microsoft Defender 離線掃描？(Y/N)'
-    if ($ans -notmatch '^(y|yes|是)$') {
-        Write-Host ' 已略過。之後可手動執行：Windows 安全性 > 病毒與威脅防護 > 掃描選項 > Microsoft Defender 離線掃描。'
-        return
-    }
-
-    $hasCmd = [bool](Get-Command Start-MpWDOScan -ErrorAction SilentlyContinue)
-    $defenderOn = $false
-    try { $defenderOn = [bool](Get-MpComputerStatus -ErrorAction Stop).AntivirusEnabled } catch {}
-    if (-not $hasCmd -or -not $defenderOn) {
-        Write-Host ' 無法直接啟動離線掃描（Defender 可能被第三方防毒取代或已停用）。' -ForegroundColor Yellow
-        Write-Host ' 將開啟「Windows 安全性」掃描選項頁面，請手動選擇「Microsoft Defender 離線掃描」，或改用你的防毒軟體開機掃描功能。'
-        try { Start-Process 'windowsdefender://threatsettings' } catch {}
-        return
-    }
-
-    $ans2 = Read-Host ' 電腦即將重新開機，請先儲存所有工作。確定立即開始？(Y/N)'
-    if ($ans2 -notmatch '^(y|yes|是)$') { Write-Host ' 已取消。'; return }
-
-    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    try {
-        if ($isAdmin) {
-            Start-MpWDOScan
-        } else {
-            Write-Host ' 需要系統管理員權限，將跳出 UAC 視窗，請按「是」。'
-            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList '-NoProfile -Command Start-MpWDOScan'
-        }
-        Write-Host ' 已送出離線掃描要求，電腦將自動重新開機。' -ForegroundColor Green
-    } catch {
-        Write-Host " 啟動失敗：$_" -ForegroundColor Yellow
-        Write-Host ' 請手動執行：Windows 安全性 > 病毒與威脅防護 > 掃描選項 > Microsoft Defender 離線掃描 > 立即掃描。'
-        try { Start-Process 'windowsdefender://threatsettings' } catch {}
-    }
-}
-
-if ($IsWindowsOS -and -not $NoPrompt -and [Environment]::UserInteractive) {
-    Invoke-OfflineScanPrompt
+# ---------------------------------------------------------------- Microsoft Defender（僅顯示指引）
+if ($IsWindowsOS -and -not $NoPrompt) {
+    Write-Host ' 如需離線掃描，請手動前往「Windows 安全性 > 病毒與威脅防護 > 掃描選項」。'
+    Write-Host ' 手動啟動離線掃描前請先儲存工作；Windows 會重新開機。'
 }
 
 exit $exitCode

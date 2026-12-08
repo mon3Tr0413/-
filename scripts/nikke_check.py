@@ -165,18 +165,27 @@ def scan(args, ioc):
 
     section("下載器目錄 Launcher/log/tinyget")
     magic = bytes.fromhex(gd["agent_magic_hex"])
+    official = ioc.get("official_manual_check")
+    official_log = re.compile(official["tinyget_log_name_regex"], re.IGNORECASE) if official else None
     for g in game_dirs:
         tg = wpath(g, gd["tinyget_dir"])
         for f in (p for p in tg.rglob("*") if p.is_file()):
+            try:
+                size = f.stat().st_size
+            except OSError:
+                continue
+            if (official_log and f.parent == tg and official_log.fullmatch(f.name)
+                    and size == official["tinyget_log_bytes"]):
+                add("MEDIUM", "tinyget", "符合官方公告的下載日誌檔名與大小；僅憑此項不能確認感染", f)
             head = read_bytes(f, 4) or b""
             if head == magic:
                 add("HIGH", "tinyget", f'發現 LuaJIT 惡意代理程式檔（{gd["agent_magic_desc"]}）', f)
-            h = sha256(f) if f.stat().st_size < 64 * 1024 * 1024 else None
+            h = sha256(f) if size < 64 * 1024 * 1024 else None
             if h in hashes:
                 add(hashes[h]["severity"], "tinyget", f'SHA-256 符合已知惡意檔：{hashes[h]["name"]}', f"{f} ({h})")
             if f.name.lower() == "k2f.lua":
                 add("HIGH", "tinyget", "發現 k2f.lua（10/23 版代理程式檔名）", f)
-            if f.suffix.lower() == ".log":
+            if f.suffix.lower() == ".log" and size < 64 * 1024 * 1024:
                 lines = find_lines(read_bytes(f), gd["tinyget_payload_name"], 50)
                 ok = [l for l in lines if "result=0" in l and re.search(r"total=[1-9]\d*", l)]
                 if ok:
@@ -306,6 +315,8 @@ def main():
 
     try:
         ioc = json.loads(Path(args.ioc).read_text(encoding="utf-8-sig"))
+        if not isinstance(ioc, dict) or "game_dir" not in ioc:
+            raise ValueError("缺少 game_dir 設定")
     except (OSError, ValueError) as e:
         print(f"[錯誤] 無法讀取 IOC 設定檔 {args.ioc}：{e}")
         return 3
@@ -322,16 +333,19 @@ def main():
         verdict, code = "高度疑似感染", 2
         advice = ["1. 立即關閉 NIKKE 啟動器並暫停使用。",
                   "2. 用另一台乾淨裝置更改密碼：加密貨幣錢包（新助記詞）> Email > 遊戲帳號 > 瀏覽器密碼。",
-                  "3. 本程式不刪除任何東西。建議備份證據後刪除該 prefix 的 tbs_cache，或直接重建整個 prefix。",
+                  "3. 本程式不會清除檔案。請先核對官方指引：https://nikke.hotcool.tw/News_detail-241",
                   "4. Wine 預設 Z: 磁碟對應整個 Linux 檔案系統，代理程式可能讀到家目錄，建議一併更換 SSH 金鑰與雲端憑證。"]
     elif med:
-        verdict, code = "可疑：曾接觸被竄改的載入器", 1
+        verdict, code = "可疑：找到需進一步確認的指標", 1
         advice = ["1. 未見代理程式執行證據，仍建議更改重要密碼。",
-                  "2. 重開啟動器前刪除 prefix 內 AppData/Roaming/nikke_launcher/tbs_cache。"]
+                  "2. 請核對官方手動檢查指引；不要僅憑此結果刪除檔案。"]
     else:
-        verdict, code = "未發現已知 IOC", 0
+        if not game_dirs or not any((g / "Launcher").is_dir() for g in game_dirs):
+            verdict, code = "掃描不完整：未找到可檢查的啟動器目錄", 3
+        else:
+            verdict, code = "未發現已知 IOC", 0
         advice = ["1. 只代表沒找到目前公開的指標，不保證 100% 安全。",
-                  "2. 若曾在 2026/09/27 ~ 11/04 期間開過啟動器，仍建議更改重要密碼。"]
+                  "2. 若曾使用受影響的啟動器，請參考官方安全檢查與帳號保護指引。"]
 
     print("\n" + "=" * 60)
     print(f" 結論：{verdict}（HIGH {high} / MEDIUM {med}）")

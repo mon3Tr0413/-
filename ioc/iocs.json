@@ -2,8 +2,8 @@
   "meta": {
     "name": "NIKKE PC Launcher compromise (insightjs / k2f agent)",
     "name_zh": "勝利女神：妮姬 (NIKKE) PC 啟動器遭植入惡意程式事件",
-    "ioc_version": "2026-11-04",
-    "status": "community-sourced (非騰訊 / Level Infinite 官方 IOC)",
+    "ioc_version": "2026-12-08",
+    "status": "官方手動檢查指標 + 社群補充",
     "sources": [
       "https://gist.github.com/MotherSphere/d6c049a09ba8ac3085c51ee9df24a4e5",
       "https://github.com/WormW/nikke_malware_analysis/issues/1",
@@ -11,7 +11,14 @@
       "https://cyberinsider.com/nikke-pc-launcher-malware-remote-access-tool/",
       "https://en.sedaily.com/technology/2026/11/04/goddess-of-victory-nikke-pc-launcher-shows-signs-of"
     ],
-    "notes": "所有 IOC 來自社群公開分析，官方發布 IOC 後請以官方為準並更新本檔。字串比對一律不分大小寫。"
+    "notes": "official_manual_check 參考官方手動檢查公告；其餘社群補充不代表官方完整特徵庫。字串比對不分大小寫。"
+  },
+
+  "official_manual_check": {
+    "source": "https://nikke.hotcool.tw/News_detail-241",
+    "revision": "2026-12-07",
+    "tinyget_log_name_regex": "^tinyget[.][0-9][0-9-]*-[0-9][0-9-]*[.]log$",
+    "tinyget_log_bytes": 205135
   },
 
   "network": {
@@ -79,7 +86,7 @@
   },
 
   "pending": [
-    "官方（騰訊 / Level Infinite）IOC 尚未公布，發布後請合併。",
+    "本工具不等同官方安全檢查，無法排除所有風險。",
     "service_util.dll 的確切路徑未公開，目前未檢查。",
     "loader l.js 與 insightjs.org /l.js 的完整 SHA-256 未完整公開，目前未列入。",
     "vue-bucket / images 竄改版雜湊為單一來源回報，可信度較低。",
